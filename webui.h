@@ -27,6 +27,14 @@ const char webui_html[] PROGMEM = R"rawliteral(
         gap: 1rem;
         max-width: 90vw;
       }
+      .power-icon {
+        width: 1em;
+        height: 1em;
+        fill: currentColor;
+        display: inline-block;
+        vertical-align: middle;
+        transform: scale(1);
+      }
 
       #pwrbtn {
         font-size: 10vw;
@@ -38,7 +46,7 @@ const char webui_html[] PROGMEM = R"rawliteral(
       }
       #pwrbtn:disabled {
         cursor: wait;
-        transform: scale(0.95);
+        transform: scale(0.85);
       }
       #pwrbtn.on {
         color: #00ff00;
@@ -67,11 +75,39 @@ const char webui_html[] PROGMEM = R"rawliteral(
         }
       }
     </style>
+    <script>
+      async function query_server() {
+        try {
+          const response = await fetch("http://192.168.1.90/query_server");
+          const result = await response.json();
+          return result;
+        } catch (error) {
+          console.error('Query failed:', error);
+          return { status: "failed", error: error.message };
+        }
+      }
+
+      async function press_pwrbtn() {
+        try {
+          const response = await fetch("http://192.168.1.90/press_pwrbtn");
+          const result = await response.json();
+          return result;
+        } catch (error) {
+          console.error('Press failed:', error);
+          return { status: "failed" , error: error.message };
+        }
+      }
+    </script>
 </head>
 <body>
     <div class="power-container">
-        <button id="pwrbtn" onclick="press_pwrbtn()" disabled>⏻</button>
-        <div id="status-label">LOADING</div>
+        <button id="pwrbtn" onclick="push_gui_pwrbtn()" disabled>
+            <svg class="power-icon" viewBox="0 0 30.143 30.143">
+                <path d="M20.034,2.357v3.824c3.482,1.798,5.869,5.427,5.869,9.619c0,5.98-4.848,10.83-10.828,10.83c-5.982,0-10.832-4.85-10.832-10.83c0-3.844,2.012-7.215,5.029-9.136V2.689C4.245,4.918,0.731,9.945,0.731,15.801c0,7.921,6.42,14.342,14.34,14.342c7.924,0,14.342-6.421,14.342-14.342C29.412,9.624,25.501,4.379,20.034,2.357z"/>
+                <path d="M14.795,17.652c1.576,0,1.736-0.931,1.736-2.076V2.08c0-1.148-0.16-2.08-1.736-2.08c-1.57,0-1.732,0.932-1.732,2.08v13.496C13.062,16.722,13.225,17.652,14.795,17.652z"/>
+            </svg>
+        </button>
+        <div id="status-label">loading...</div>
     </div>
 
     <script>
@@ -79,76 +115,39 @@ const char webui_html[] PROGMEM = R"rawliteral(
       document.getElementById('pwrbtn').disabled = true;
       //]
 
-      async function ping_server() {
-        try {
-          const response = await fetch("http://192.168.1.90/ping_server");
-          const result = await response.json();
-          return result;
-        } catch (error) {
-          console.error('Ping failed:', error);
-          return { reachable: false, error: error.message };
-        }
-      }
-
-      async function press_pwrbtn() {
+      async function push_gui_pwrbtn() {
         document.getElementById('pwrbtn').disabled = true; // just in case immediately disable
-        document.getElementById('status-label').textContent = "LOADING";
-
-        try {
-          const response = await fetch("http://192.168.1.90/press_pwrbtn");
-          const result = await response.json();
-
-          let pwrbtn = document.getElementById('pwrbtn');
-          switch (pwrbtn.className) {
-            case "on":
-              pwrbtn.className = "turning-off";
-              break;
-            case "off":
-              pwrbtn.className = "turning-on";
-              break;
-          }
-          await new Promise(r => setTimeout(r, 2000)); // TODO: fix by implementing PWRLED in wol.ino
-          update_gui();
-
-          return result;
-        } catch (error) {
-          console.error('Press failed:', error);
-          return { status: "failed" , error: error.message };
-        }
+        document.getElementById('status-label').textContent = "loading...";
+        await press_pwrbtn();
+        setTimeout(query_state, 2000);
       }
 
-      async function update_gui() {
-        const status = document.getElementById('status-label');
+      async function query_state() {
         const pwrbtn = document.getElementById('pwrbtn');
-        pwrbtn.disabled = true;
+        const status = document.getElementById('status-label');
 
         let res;
         try {
-          res = await ping_server();
+          res = await query_server();
         } catch (error) {
           console.error(error.message);
-          status.textContent = "ESP32 server is down!";
+          status.textContent = "Error!";
           return;
         }
         console.log("[UPDATE]:", res);
 
-        if (res.processing_press) {
-          setTimeout(update_gui, 1500);
+        if (res.status.includes("turning")) {
+          pwrbtn.className = res.status;
+          setTimeout(query_state, 1500);
         } else {
-          if (res.reachable) {
-            pwrbtn.className = "on";
-            status.textContent = "ON";
-          } else {
-            pwrbtn.className = "off";
-            status.textContent = "OFF";
-          }
-
+          pwrbtn.className = res.status;
+          status.textContent = res.status.toUpperCase();
           pwrbtn.disabled = false;
         }
       }
 
       document.addEventListener('DOMContentLoaded', () => {
-        update_gui();
+        query_state();
       });
     </script>
 </body>

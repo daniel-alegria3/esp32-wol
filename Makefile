@@ -3,7 +3,7 @@ build/.upload_timestamp: build/.compile_timestamp
 	touch $@
 
 build/.compile_timestamp: wol.ino webui.h
-	arduino-cli compile --fqbn esp32:esp32:esp32 wol.ino --output-dir=build/
+	arduino-cli compile -v --fqbn esp32:esp32:esp32 wol.ino --output-dir=build/
 	touch $@
 
 webui.h: webui.html
